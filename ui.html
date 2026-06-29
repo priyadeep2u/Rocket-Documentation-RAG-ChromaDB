@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Perplexity-style RAG</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+
+<style>
+body { background:#0b0f19; color:white; }
+mark { background:#fde68a; color:black; padding:2px; border-radius:4px; }
+
+#layout {
+  display:flex;
+  height:100vh;
+}
+
+/* CHAT */
+#chat {
+  flex:2;
+  padding:20px;
+  overflow-y:auto;
+}
+
+/* SOURCES */
+#sources {
+  flex:1;
+  border-left:1px solid #1f2937;
+  padding:20px;
+  overflow-y:auto;
+  background:#0f172a;
+}
+
+.card {
+  background:#111827;
+  padding:10px;
+  border-radius:10px;
+  margin-bottom:10px;
+  cursor:pointer;
+}
+
+.card:hover {
+  background:#1f2937;
+}
+
+.small {
+  font-size:12px;
+  color:#9ca3af;
+}
+</style>
+</head>
+
+<body>
+
+<div id="layout">
+
+  <!-- CHAT -->
+  <div id="chat">
+    <h2 class="text-xl font-bold mb-4">🧠 Rocket Software Enterprise Server Assistant</h2>
+
+    <div id="messages"></div>
+
+    <div class="mt-4 flex gap-2">
+      <input id="input" class="flex-1 p-3 rounded bg-gray-800 text-white"
+             placeholder="How can I help you..."
+             onkeydown="if(event.key==='Enter') send()">
+      <button onclick="send()" class="bg-blue-600 px-4 rounded">Send</button>
+    </div>
+  </div>
+
+  <!-- SOURCES -->
+  <div id="sources">
+    <h3 class="font-bold mb-3">📚 Sources</h3>
+    <div id="sourceList"></div>
+  </div>
+
+</div>
+
+<script>
+
+let CITATIONS = {};
+let CURRENT = "";
+let LOADING = false;
+
+/* ---------------- CHAT ---------------- */
+function setLoading(state){
+  LOADING = state;
+
+  const input = document.getElementById("input");
+  const btn = document.querySelector("button");
+
+  input.disabled = state;
+  btn.disabled = state;
+
+  btn.innerText = state ? "Thinking..." : "Send";
+}
+
+function addMessage(text, isUser){
+
+  const div = document.createElement("div");
+  div.className = "mb-6";
+
+  if(isUser){
+    div.innerHTML = `<div class="text-right">
+      <span class="bg-blue-600 px-3 py-2 rounded">${text}</span>
+    </div>`;
+  } else {
+    div.innerHTML = `<div class="bg-gray-900 p-3 rounded">
+      ${marked.parse(text)}
+    </div>`;
+  }
+
+  document.getElementById("messages").appendChild(div);
+}
+
+/* ---------------- SOURCES ---------------- */
+function renderSources(grouped){
+
+  const panel = document.getElementById("sourceList");
+  panel.innerHTML = "";
+
+  Object.entries(grouped).forEach(([file, items]) => {
+
+    const box = document.createElement("div");
+    box.className = "card";
+
+    let html = `<div class="font-bold">📄 ${file}</div>`;
+
+    items.forEach(it=>{
+      html += `
+        <div class="small mt-2 cursor-pointer"
+             onclick="openPopup('${it.id}')">
+          • ${it.content.slice(0,120)}...
+        </div>`;
+    });
+
+    box.innerHTML = html;
+    panel.appendChild(box);
+  });
+}
+
+/* ---------------- POPUP (NEW FEATURE) ---------------- */
+function openPopup(id){
+  const data = CITATIONS[id];
+  if(!data) return;
+
+  let popup = document.getElementById("popup");
+
+  if(!popup){
+    popup = document.createElement("div");
+    popup.id = "popup";
+    popup.style.position = "fixed";
+    popup.style.top = "0";
+    popup.style.left = "0";
+    popup.style.width = "100%";
+    popup.style.height = "100%";
+    popup.style.background = "rgba(0,0,0,0.7)";
+    popup.style.display = "flex";
+    popup.style.alignItems = "center";
+    popup.style.justifyContent = "center";
+    popup.style.zIndex = "9999";
+
+    popup.innerHTML = `
+      <div style="background:#111827;padding:20px;border-radius:10px;max-width:600px;">
+        <h3 style="margin-bottom:10px;">📄 Source Detail</h3>
+        <p id="popupContent"></p>
+        <button onclick="closePopup()"
+          style="margin-top:10px;padding:6px 12px;background:#2563eb;border:none;color:white;border-radius:6px;">
+          Close
+        </button>
+      </div>
+    `;
+
+    document.body.appendChild(popup);
+  }
+
+  document.getElementById("popupContent").innerText = data.content;
+  popup.style.display = "flex";
+}
+
+function closePopup(){
+  document.getElementById("popup").style.display = "none";
+}
+
+/* ---------------- SEND ---------------- */
+async function send(){
+
+  if(LOADING) return;
+
+  const input = document.getElementById("input");
+  const q = input.value.trim();
+  if(!q) return;
+
+  CURRENT = q;
+
+  addMessage(q, true);
+  input.value = "";
+
+  setLoading(true);
+
+  try {
+    const res = await fetch("/chat", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({query:q})
+    });
+
+    const data = await res.json();
+
+    addMessage(data.answer, false);
+
+    CITATIONS = {};
+    data.citations.forEach(c => CITATIONS[c.id] = c);
+
+    renderSources(data.grouped);
+
+  } finally {
+    setLoading(false);
+  }
+}
+
+/* initial */
+addMessage("Ask anything about Rocket Software Enterprise Server in Unix 🚀", false);
+
+</script>
+
+</body>
+</html>
